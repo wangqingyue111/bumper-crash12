@@ -342,6 +342,14 @@
   .label-random:hover{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.2);transform:translateY(-1px);}
   .label-random:active{transform:translateY(1px) scale(.98);}
   .label-tip{margin:7px 0 0;color:#7182a2;font-size:11px;line-height:1.55;letter-spacing:.01em;}
+  .label-field input.invalid{
+    border-color:rgba(255,77,141,.75);
+    background:rgba(20,7,16,.78);
+    box-shadow:0 0 0 3px rgba(255,77,141,.14), inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  .label-error{
+    margin:7px 0 0;color:#ff9bb3;font-size:11.5px;font-weight:700;line-height:1.55;letter-spacing:.01em;
+  }
 
   .start-actions{display:flex;justify-content:center;width:100%;margin-top:26px;}
   .btn-start{min-width:min(330px,100%);padding:18px 30px;font-size:20px;}
@@ -534,6 +542,7 @@
     .label-field input{height:42px;padding:0 12px;font-size:16px;}
     .label-random{height:42px;padding:0 11px;font-size:11px;}
     .label-tip{font-size:10px;margin-top:6px;}
+    .label-error{font-size:10.5px;margin-top:6px;}
     .start-actions{margin-top:20px;}
     .btn-start{width:100%;max-width:320px;min-width:0;padding:16px 20px;font-size:18px;}
     .start-meta{gap:6px 10px;font-size:11.5px;}
@@ -771,7 +780,8 @@
             <input id="customLabels" type="text" maxlength="140" placeholder="例如：小明, 老板, 别撞我, 快跑" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
             <button type="button" class="label-random" id="randomLabelsBtn">随机一组</button>
           </div>
-          <p class="label-tip">每条最多 8 个字，最多 12 条；留空就使用默认路人名字。文字会显示在每个小人的头顶。</p>
+          <p class="label-tip">每条最多 8 个字，最多 12 条；政治敏感、辱骂等违禁文字会被拦截；留空就使用默认路人名字。</p>
+          <p class="label-error" id="labelError" role="alert" hidden></p>
         </div>
         <div class="start-actions">
           <button type="button" class="btn btn-primary btn-start" id="startBtn">开始游戏 <kbd>Enter</kbd></button>
@@ -857,6 +867,7 @@
     startBtn: $('startBtn'),
     startBest: $('startBest'),
     customLabels: $('customLabels'),
+    labelError: $('labelError'),
     randomLabelsBtn: $('randomLabelsBtn'),
     soundBtn: $('soundBtn'),
     pauseBtn: $('pauseBtn'),
@@ -1932,6 +1943,78 @@
     return out;
   }
 
+  // 违禁词过滤：输入框的前端内容校验。可继续往数组里补充词条。
+  const CHECK_STRIP_RE = /[\s\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF.,，。、;；:：!！?？'"“”‘’·•・_\-—–~～|/\\()（）\[\]【】{}<>《》]/g;
+
+  function normalizeLabelForCheck(text) {
+    let value = String(text || '').toLowerCase();
+    try { value = value.normalize('NFKC'); } catch (err) { /* ignore */ }
+    return value.replace(CHECK_STRIP_RE, '');
+  }
+
+  const BLOCKED_LABEL_TERMS = [
+    // 中国领导人姓名与常用称呼
+    '习近平', '习大大', '毛泽东', '邓小平', '江泽民', '胡锦涛', '李克强', '温家宝', '朱镕基', '李鹏',
+    '赵紫阳', '胡耀邦', '华国锋', '刘少奇', '周恩来', '陈云', '叶剑英', '李先念', '杨尚昆', '乔石',
+    '李瑞环', '吴邦国', '贾庆林', '曾庆红', '吴官正', '李长春', '罗干', '张德江', '俞正声', '刘云山',
+    '王岐山', '张高丽', '韩正', '王沪宁', '赵乐际', '蔡奇', '丁薛祥', '李希', '李强', '王毅',
+    // 国家领导人相关职务和称谓
+    '国家主席', '副主席', '国家领导人', '领导人', '总书记', '主席', '总统', '副总统', '总理', '副总理',
+    '首相', '国王', '元首', '国家元首', '委员长', '政治局', '中央委员', '人大代表', '政协委员',
+    // 外国领导人
+    '拜登', '特朗普', '川普', '奥巴马', '普京', '泽连斯基', '金正恩', '岸田文雄', '安倍晋三', '马克龙',
+    '莫迪', '内塔尼亚胡', '斯塔默', '苏纳克',
+    // 政治敏感词
+    '共产党', '国民党', '民进党', '台独', '藏独', '疆独', '港独', '东突', '法轮功', '六四',
+    '六四事件', '天安门事件', '文化大革命', '文革', '反共', '反华', '辱华', '支那', '汉奸', '卖国贼',
+    '精日', '颜色革命', '分裂国家', '台湾独立', '西藏独立', '新疆独立', '香港独立',
+    // 辱骂、低俗词
+    '傻逼', '傻比', '煞笔', '傻b', '操你', '操你妈', '草泥马', '尼玛', '你妈死了', '妈的',
+    '他妈的', '婊子', '贱人', '王八蛋', '狗娘养的', '狗日的', '杂种', '去死', '滚蛋', '脑残',
+    // 暴力、违法内容
+    '杀人', '砍人', '强奸', '轮奸', '炸弹', '爆炸物', '恐怖袭击', '恐怖主义', '毒品', '冰毒',
+    '海洛因', '大麻', '制毒', '赌博', '赌场', '色情', '裸聊', '约炮', '嫖娼', '卖淫',
+    '自杀', '自残', '虐杀', '分尸', '拐卖', '人贩子', '诈骗', '洗钱', '传销', '走私',
+    '邪教',
+    // 英文违禁词和领导人姓名
+    'fuck', 'shit', 'bitch', 'cunt', 'porn', 'nazi', 'hitler', 'terrorist', 'terrorism',
+    'suicide', 'xijinping', 'jinping', 'putin', 'biden', 'trump', 'zelensky'
+  ];
+
+  const NORMALIZED_BLOCKED_LABEL_TERMS = Array.from(
+    new Set(BLOCKED_LABEL_TERMS.map(normalizeLabelForCheck).filter(Boolean))
+  );
+
+  function isLabelBlocked(label) {
+    const normalized = normalizeLabelForCheck(label);
+    if (!normalized) return false;
+    return NORMALIZED_BLOCKED_LABEL_TERMS.some((term) => normalized.includes(term));
+  }
+
+  function inspectLabelsInput(raw) {
+    const labels = parseLabels(raw);
+    const blocked = labels.filter(isLabelBlocked);
+    return { labels, blocked };
+  }
+
+  function showLabelError(count) {
+    dom.customLabels.classList.add('invalid');
+    dom.customLabels.setAttribute('aria-invalid', 'true');
+    if (dom.labelError) {
+      dom.labelError.hidden = false;
+      dom.labelError.textContent = `检测到 ${count} 条违禁或不适宜文字，请修改后再开始。`;
+    }
+  }
+
+  function clearLabelError() {
+    dom.customLabels.classList.remove('invalid');
+    dom.customLabels.setAttribute('aria-invalid', 'false');
+    if (dom.labelError) {
+      dom.labelError.hidden = true;
+      dom.labelError.textContent = '';
+    }
+  }
+
   function rebuildLabelDeck(customLabels) {
     labelPool.custom = customLabels.slice(0, 12);
     const source = labelPool.custom.length ? labelPool.custom.slice() : DEFAULT_LABELS.slice();
@@ -1955,14 +2038,35 @@
     p.labelCustom = label.custom;
   }
 
-  function syncLabelsFromInput() {
+  function syncLabelsFromInput(options = {}) {
     const raw = dom.customLabels.value;
-    rebuildLabelDeck(parseLabels(raw));
+    const check = inspectLabelsInput(raw);
+
+    if (check.blocked.length) {
+      if (labelSaveTimer) {
+        clearTimeout(labelSaveTimer);
+        labelSaveTimer = 0;
+      }
+      if (options.stripBlocked) {
+        const safe = check.labels.filter((label) => !isLabelBlocked(label));
+        dom.customLabels.value = safe.join(', ');
+        clearLabelError();
+        rebuildLabelDeck(safe);
+        storage.set(STORE_KEYS.labels, dom.customLabels.value);
+        return { ok: true, removed: check.blocked.length };
+      }
+      showLabelError(check.blocked.length);
+      return { ok: false, removed: 0 };
+    }
+
+    clearLabelError();
+    rebuildLabelDeck(check.labels);
     storage.set(STORE_KEYS.labels, raw);
     if (labelSaveTimer) {
       clearTimeout(labelSaveTimer);
       labelSaveTimer = 0;
     }
+    return { ok: true, removed: 0 };
   }
 
   function relabelAllPeople() {
@@ -2282,7 +2386,17 @@
   function startGame() {
     if (state === 'playing') return;
     cancelOverTimeout();
-    syncLabelsFromInput();
+
+    const labelCheck = syncLabelsFromInput();
+    if (!labelCheck.ok) {
+      if (state === 'menu') {
+        dom.customLabels.focus();
+        return;
+      }
+      // 极端情况下（例如用户手动修改过存储），自动移除违规词后继续
+      syncLabelsFromInput({ stripBlocked: true });
+    }
+
     clearInputs();
     Sound.init();
     Sound.resume();
@@ -2361,7 +2475,7 @@
     state = 'menu';
     clearInputs();
     Sound.updateEngine(false, 0, false);
-    syncLabelsFromInput();
+    syncLabelsFromInput({ stripBlocked: true });
     resetRound();
     camera.x = CENTER.x;
     camera.y = CENTER.y;
@@ -4316,6 +4430,15 @@
 
     dom.customLabels.addEventListener('input', () => {
       clearTimeout(labelSaveTimer);
+      labelSaveTimer = 0;
+
+      const check = inspectLabelsInput(dom.customLabels.value);
+      if (check.blocked.length) {
+        showLabelError(check.blocked.length);
+        return;
+      }
+
+      clearLabelError();
       labelSaveTimer = setTimeout(() => {
         storage.set(STORE_KEYS.labels, dom.customLabels.value);
         labelSaveTimer = 0;
@@ -4377,7 +4500,7 @@
 
     resize();
     bgCanvas = buildBackground();
-    rebuildLabelDeck(parseLabels(dom.customLabels.value));
+    syncLabelsFromInput({ stripBlocked: true });
     syncSoundUI();
     bindEvents();
 
